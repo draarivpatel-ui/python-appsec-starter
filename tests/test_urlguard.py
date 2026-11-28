@@ -79,10 +79,11 @@ for index, item in enumerate(REDIRECT_REJECT_CASES):
 
 
 class OutboundUrlTests(unittest.TestCase):
-    def test_public_https_hostname_accepted(self):
+    def test_unresolved_https_hostname_accepted_as_unknown(self):
         result = validate_outbound_url("https://example.com/path?q=1")
         self.assertEqual("example.com", result.hostname)
-        self.assertTrue(result.public)
+        self.assertEqual("hostname-unresolved", result.ip_class)
+        self.assertIsNone(result.public)
 
     def test_public_ip_accepted(self):
         result = validate_outbound_url("https://8.8.8.8/dns")

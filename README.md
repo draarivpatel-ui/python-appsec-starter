@@ -180,7 +180,7 @@ Use HTTPS behind a correctly terminated reverse proxy. Keep `Secure` cookies ena
 
 This template reduces common OWASP Top 10 regression risk, but it is not a complete application security program. In particular:
 
-- The SSRF helper validates URLs but deliberately does not fetch them. A production fetcher must revalidate every redirect hop and should enable DNS resolution checks.
+- The SSRF helper validates URLs but deliberately does not fetch them. With `resolve=False`, hostname reachability is unknown and `public` is `None`; it is never reported as `True` without literal-IP or DNS evidence. Single-label hostnames are rejected unless `allow_single_label_hostnames=True` is explicit, after IDNA conversion and root-dot canonicalization. A production fetcher must revalidate every redirect hop and should enable DNS resolution checks.
 - Header policy cannot compensate for XSS in application templates. Continue to escape output by default.
 - CSRF double-submit is appropriate for cookie-backed browser APIs when paired with `SameSite` and careful CORS. Use synchronizer tokens for higher assurance flows.
 - The JSON and query firewalls are strict by design. Relax individual bounds only when a route truly needs it.

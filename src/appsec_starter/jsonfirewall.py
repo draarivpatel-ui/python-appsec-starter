@@ -147,6 +147,10 @@ def parse_json_bytes(data: bytes, limits: JsonLimits = None) -> Any:
         raise
     except (json.JSONDecodeError, RecursionError) as exc:
         raise JsonSecurityError("JSON input is malformed", "ERR_JSON_MALFORMED") from exc
+    except ValueError as exc:
+        if "integer string conversion" in str(exc).lower():
+            raise JsonSecurityError("JSON integer has too many digits", "ERR_JSON_NUMBER_DIGITS") from exc
+        raise JsonSecurityError("JSON input is malformed", "ERR_JSON_MALFORMED") from exc
 
     nodes = 0
     strings = 0

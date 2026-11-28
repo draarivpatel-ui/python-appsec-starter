@@ -138,8 +138,8 @@ def _check_urls() -> None:
     else:
         raise AssertionError("loopback outbound URL passed SSRF policy")
     outbound = validate_outbound_url("https://example.com/api", resolve=False)
-    if outbound.scheme != "https" or outbound.hostname != "example.com" or not outbound.public:
-        raise AssertionError("public HTTPS URL validation contract changed")
+    if outbound.scheme != "https" or outbound.hostname != "example.com" or outbound.public is not None:
+        raise AssertionError("unresolved HTTPS URL validation contract changed")
 
 
 def _check_filename_and_path(root: str, text: str) -> None:

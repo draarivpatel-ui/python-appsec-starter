@@ -53,7 +53,7 @@ class OutboundUrl:
     port: Optional[int]
     scheme: str
     ip_class: str
-    public: bool
+    public: Optional[bool]
 
 
 def _prepare_url_text(value: str, max_length: int, kind: str) -> str:
@@ -91,11 +91,16 @@ def _normalize_hostname(hostname: str) -> str:
         raise UrlSecurityError("URL host is empty", "ERR_URL_HOST_EMPTY")
     if len(hostname) > 253:
         raise UrlSecurityError("URL host is too long", "ERR_URL_HOST_LENGTH")
-    host = hostname.rstrip(".").lower()
+    host = hostname.lower()
+    if all(ch in (".", "\u3002", "\uff0e", "\uff61") for ch in host):
+        raise UrlSecurityError("URL host is empty or root only", "ERR_URL_HOST_EMPTY")
     try:
-        return host.encode("idna").decode("ascii")
+        canonical = host.encode("idna").decode("ascii").rstrip(".")
     except UnicodeError as exc:
         raise UrlSecurityError("URL host is not valid IDNA", "ERR_URL_IDNA") from exc
+    if not canonical:
+        raise UrlSecurityError("URL host is empty", "ERR_URL_HOST_EMPTY")
+    return canonical
 
 
 def _host_matches(hostname: str, patterns: Sequence[str]) -> bool:
@@ -198,14 +203,14 @@ def _ip_classification(ip) -> Tuple[str, bool]:
     return "global", True
 
 
-def _classify_host_literal(hostname: str) -> Tuple[Optional[object], str, bool]:
+def _classify_host_literal(hostname: str) -> Tuple[Optional[object], str, Optional[bool]]:
     stripped = hostname.strip("[]")
     if "%" in stripped:
         raise UrlSecurityError("IP zone identifiers are not allowed", "ERR_URL_IP_ZONE")
     try:
         ip = ipaddress.ip_address(stripped)
     except ValueError:
-        return None, "hostname", True
+        return None, "hostname", None
     ip_class, public = _ip_classification(ip)
     return ip, ip_class, public
 
@@ -226,13 +231,17 @@ def validate_outbound_url(
     allow_private_networks: bool = False,
     resolve: bool = False,
     max_length: int = 2048,
+    allow_single_label_hostnames: bool = False,
 ) -> OutboundUrl:
     """Validate an outbound URL against SSRF policy without fetching it.
 
     Literal IP addresses are classified locally. DNS resolution is optional and
     disabled by default so validation remains deterministic in tests and build
-    environments. Production callers that perform network fetches should enable
-    resolution and revalidate every redirect hop.
+    environments. Without resolution evidence a hostname has unknown public
+    reachability, represented as ``public=None`` with class ``hostname-unresolved``.
+    Single-label hostnames are rejected unless explicitly enabled. Production
+    callers that perform network fetches should enable resolution and revalidate
+    every redirect hop.
     """
 
     raw_normalized = nfkc(url) if isinstance(url, str) else ""
@@ -270,6 +279,11 @@ def validate_outbound_url(
     ip, ip_class, public = _classify_host_literal(hostname)
     if ip is not None and not public and not allow_private_networks:
         raise UrlSecurityError("outbound IP address is not public", "ERR_OUTBOUND_PRIVATE_IP")
+    if ip is None:
+        if "." not in hostname and not allow_single_label_hostnames:
+            raise UrlSecurityError("single-label outbound hostnames are not allowed", "ERR_OUTBOUND_SINGLE_LABEL")
+        if not resolve:
+            ip_class = "hostname-unresolved"
 
     if resolve and ip is None:
         try:
