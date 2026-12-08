@@ -32,6 +32,23 @@ async def csp_override_app(scope, receive, send):
     await send({"type": "http.response.body", "body": b"ok"})
 
 
+SESSION_COOKIE = "session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax"
+CSRF_COOKIE = "csrf=def456; Path=/; Secure; SameSite=Strict"
+
+
+async def two_cookie_app(scope, receive, send):
+    await send({
+        "type": "http.response.start",
+        "status": 200,
+        "headers": [
+            (b"set-cookie", SESSION_COOKIE.encode("latin-1")),
+            (b"content-security-policy", b"default-src *"),
+            (b"set-cookie", CSRF_COOKIE.encode("latin-1")),
+        ],
+    })
+    await send({"type": "http.response.body", "body": b"ok"})
+
+
 def run_asgi(app, scope):
     messages = []
 
@@ -82,6 +99,14 @@ class AsgiMiddlewareTests(unittest.TestCase):
         messages = run_asgi(AppSecASGIMiddleware(csp_override_app, config=test_config()), http_scope())
         headers = header_map(start_message(messages))
         self.assertNotEqual("default-src *", headers["content-security-policy"])
+
+    def test_multiple_set_cookie_headers_survive_in_order(self):
+        messages = run_asgi(AppSecASGIMiddleware(two_cookie_app, config=test_config()), http_scope())
+        raw = [(name.decode("latin-1").lower(), value.decode("latin-1")) for name, value in start_message(messages)["headers"]]
+        self.assertEqual([SESSION_COOKIE, CSRF_COOKIE], [value for name, value in raw if name == "set-cookie"])
+        csp = [value for name, value in raw if name == "content-security-policy"]
+        self.assertEqual(1, len(csp))
+        self.assertNotEqual("default-src *", csp[0])
 
     def test_valid_query_passes(self):
         messages = run_asgi(AppSecASGIMiddleware(simple_asgi_app, config=test_config()), http_scope(query=b"page=1"))
