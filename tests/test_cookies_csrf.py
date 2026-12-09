@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from appsec_starter import (
     delete_cookie,
@@ -74,6 +75,64 @@ def _serialize_reject(args):
         with self.assertRaises(CookieSecurityError):
             serialize_cookie(*args)
     return test
+
+
+class CookieExpiresTests(unittest.TestCase):
+    def expires_of(self, value, **kwargs):
+        header = serialize_cookie("sid", "abc", expires=value, **kwargs)
+        attrs = [part for part in header.split("; ") if part.startswith("Expires=")]
+        self.assertEqual(1, len(attrs))
+        return attrs[0][len("Expires="):]
+
+    def test_no_expires_by_default(self):
+        self.assertNotIn("Expires=", serialize_cookie("sid", "abc"))
+
+    def test_unix_timestamp_is_imf_fixdate_gmt(self):
+        self.assertEqual("Wed, 21 Oct 2015 07:28:00 GMT", self.expires_of(1445412480))
+
+    def test_float_timestamp_truncates_to_seconds(self):
+        self.assertEqual("Wed, 21 Oct 2015 07:28:00 GMT", self.expires_of(1445412480.9))
+
+    def test_epoch_and_year_9999_boundaries(self):
+        self.assertEqual("Thu, 01 Jan 1970 00:00:00 GMT", self.expires_of(0))
+        self.assertEqual("Fri, 31 Dec 9999 23:59:59 GMT", self.expires_of(datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)))
+
+    def test_aware_datetime_is_converted_to_gmt(self):
+        plus_two = timezone(timedelta(hours=2))
+        self.assertEqual("Wed, 21 Oct 2015 07:28:00 GMT", self.expires_of(datetime(2015, 10, 21, 9, 28, tzinfo=plus_two)))
+
+    def test_expires_sits_next_to_max_age(self):
+        header = serialize_cookie("sid", "abc", max_age=60, expires=1445412480)
+        self.assertIn("Max-Age=60; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/", header)
+
+    def test_invalid_expires_rejected(self):
+        far = datetime(9999, 12, 31, 23, 0, tzinfo=timezone(timedelta(hours=-5)))
+        for value in (
+            True,
+            False,
+            "1445412480",
+            b"1445412480",
+            -1,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            10**20,
+            datetime(2015, 10, 21, 7, 28),
+            datetime(1969, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
+            far,
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(CookieSecurityError) as ctx:
+                    serialize_cookie("sid", "abc", expires=value)
+                self.assertEqual("ERR_COOKIE_EXPIRES", ctx.exception.code)
+
+    def test_prefix_rules_unchanged_with_expires(self):
+        self.assertIn("Expires=", serialize_cookie("__Host-sid", "abc", expires=0))
+        self.assertIn("Expires=", serialize_cookie("__Secure-sid", "abc", expires=0))
+        with self.assertRaises(CookieSecurityError):
+            serialize_cookie("__Host-sid", "abc", path="/app", expires=0)
+        with self.assertRaises(CookieSecurityError):
+            serialize_cookie("__Secure-sid", "abc", secure=False, expires=0)
 
 
 class CookieSerializationRejectMatrixTests(unittest.TestCase):

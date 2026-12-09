@@ -103,6 +103,7 @@ class RepositoryHygieneTests(unittest.TestCase):
             "argparse",
             "base64",
             "dataclasses",
+            "datetime",
             "hashlib",
             "hmac",
             "http",
