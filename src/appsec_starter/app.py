@@ -285,8 +285,10 @@ class DemoApplication:
         method = environ.get("REQUEST_METHOD", "GET").upper()
         if path == "/" and method == "GET":
             return self._home(environ, start_response)
-        if path == "/health" and method == "GET":
-            return self._health(environ, start_response)
+        if path == "/health" and method in {"GET", "HEAD"}:
+            body = self._health(environ, start_response)
+            # HEAD gets GET's status and headers (Content-Length included) with no body.
+            return [b""] if method == "HEAD" else body
         if path == "/api/echo-json" and method == "POST":
             return self._echo_json(environ, start_response)
         if path == "/api/upload-name" and method == "POST":

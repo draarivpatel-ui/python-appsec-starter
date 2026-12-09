@@ -47,7 +47,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 
 | Endpoint | Method | Demonstrates |
 | --- | --- | --- |
-| `/health` | GET | Minimal health check with security headers |
+| `/health` | GET, HEAD | Minimal health check with security headers (HEAD: same headers, empty body) |
 | `/api/echo-json` | POST | Bounded JSON parsing and canonical digesting |
 | `/api/upload-name` | POST | Upload filename sanitization |
 | `/api/file?name=hello.txt` | GET | Path containment inside a fixture root |
