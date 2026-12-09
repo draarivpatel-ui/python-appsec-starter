@@ -31,6 +31,12 @@ PYTHONPATH=src python3 -m appsec_starter
 
 Open `http://127.0.0.1:8080/health`. The response includes the strict header set.
 
+Check the environment configuration without starting a server. It prints a JSON snapshot with no secret values, lists any secrets generated for development, and exits non-zero if production secrets are missing or invalid:
+
+```bash
+APPSEC_ENV=production PYTHONPATH=src python3 -m appsec_starter --check-config
+```
+
 Run through the `http.server` adapter instead:
 
 ```bash

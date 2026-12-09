@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 
 from .app import make_demo_server
 from .config import SecurityConfig
@@ -19,7 +20,18 @@ def main(argv=None) -> int:
         default="wsgiref",
         help="stdlib server implementation to use",
     )
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="load the configuration from the environment, print a secret-free JSON snapshot and exit",
+    )
     args = parser.parse_args(argv)
+    if args.check_config:
+        code, report = check_config()
+        if code:
+            parser.exit(code, report)  # argparse writes the message to stderr
+        print(report, end="")
+        return 0
     config = SecurityConfig.from_env()
     if args.server == "http.server":
         server = make_http_server(args.host, args.port, config)
@@ -33,6 +45,22 @@ def main(argv=None) -> int:
     finally:
         server.server_close()
     return 0
+
+
+def check_config(env=None):
+    """Validate SecurityConfig.from_env() without starting a server or exposing secret values.
+
+    Returns ``(exit_code, text)``: ``(0, JSON snapshot)`` on success, ``(1, error line)`` otherwise.
+    """
+
+    try:
+        config = SecurityConfig.from_env(env)
+    except ValueError as exc:
+        # SecurityConfig raises fixed messages that name the variable, never its value.
+        return 1, "configuration error: {}\n".format(exc)
+    snapshot = config.safe_snapshot()
+    snapshot["generatedSecretNames"] = list(getattr(config, "generated_secret_names", ()))
+    return 0, json.dumps(snapshot, indent=2, sort_keys=True) + "\n"
 
 
 if __name__ == "__main__":
