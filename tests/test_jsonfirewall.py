@@ -89,6 +89,69 @@ for index, item in enumerate(JSON_REJECT_CASES):
     setattr(HostileJsonMatrixTests, "test_json_reject_%02d" % index, _json_reject(*item))
 
 
+class ControlCharacterTests(unittest.TestCase):
+    STRICT = JsonLimits(reject_control_characters=True)
+
+    def assert_rejected(self, payload: bytes):
+        with self.assertRaises(JsonSecurityError) as ctx:
+            parse_json_bytes(payload, self.STRICT)
+        self.assertEqual("ERR_JSON_CONTROL_CHARACTER", ctx.exception.code)
+        self.assertNotIn("\\u", str(ctx.exception))
+
+    def test_default_stays_backward_compatible(self):
+        for payload in (b'{"a":"x\\u0000y"}', b'{"a":"\\u2028"}', b'{"a":"\\ud800"}', b'{"a":"\\u200b"}'):
+            with self.subTest(payload=payload):
+                self.assertIsInstance(parse_json_bytes(payload), dict)
+
+    def test_escaped_nul_rejected(self):
+        self.assert_rejected(b'{"a":"x\\u0000y"}')
+
+    def test_escaped_c0_and_del_and_c1_rejected(self):
+        for escape in (b"\\u0001", b"\\n", b"\\t", b"\\u001b", b"\\u007f", b"\\u0085", b"\\u009f"):
+            with self.subTest(escape=escape):
+                self.assert_rejected(b'{"a":"x' + escape + b'y"}')
+
+    def test_raw_newline_inside_string_is_still_malformed(self):
+        with self.assertRaises(JsonSecurityError) as ctx:
+            parse_json_bytes(b'{"a":"x\ny"}', self.STRICT)
+        self.assertEqual("ERR_JSON_MALFORMED", ctx.exception.code)
+
+    def test_line_and_paragraph_separators_rejected(self):
+        self.assert_rejected(b'{"a":"\\u2028"}')
+        self.assert_rejected('{"a":"\u2029"}'.encode("utf-8"))
+
+    def test_lone_surrogates_rejected(self):
+        self.assert_rejected(b'{"a":"\\ud800"}')
+        self.assert_rejected(b'{"a":"x\\udfffy"}')
+
+    def test_unicode_format_characters_rejected(self):
+        for escape in (b"\\u200b", b"\\u200e", b"\\u202e", b"\\u2066", b"\\ufeff", b"\\u00ad"):
+            with self.subTest(escape=escape):
+                self.assert_rejected(b'{"a":"' + escape + b'"}')
+
+    def test_object_keys_are_checked_too(self):
+        self.assert_rejected(b'{"a\\u0000":1}')
+        self.assert_rejected(b'{"\\u202eevil":1}')
+
+    def test_nested_values_are_checked(self):
+        self.assert_rejected(b'{"a":[{"b":["ok","\\u0007"]}]}')
+
+    def test_printable_unicode_still_accepted(self):
+        payload = '{"name":"Zo\u00eb \u4e2d\u6587 \u0645\u0631\u062d\u0628\u0627 \U0001F600","n":"caf\u00e9 \u2014 \u00a0nbsp"}'
+        self.assertEqual(
+            {"name": "Zo\u00eb \u4e2d\u6587 \u0645\u0631\u062d\u0628\u0627 \U0001F600", "n": "caf\u00e9 \u2014 \u00a0nbsp"},
+            parse_json_text(payload, self.STRICT),
+        )
+
+    def test_valid_surrogate_pair_escape_accepted(self):
+        self.assertEqual({"a": "\U0001F600"}, parse_json_bytes(b'{"a":"\\ud83d\\ude00"}', self.STRICT))
+
+    def test_inspect_reports_only_the_code(self):
+        inspection = inspect_json_bytes(b'{"a":"\\u0000"}', self.STRICT)
+        self.assertFalse(inspection.ok)
+        self.assertEqual(("ERR_JSON_CONTROL_CHARACTER",), inspection.findings)
+
+
 class JsonLimitTests(unittest.TestCase):
     def test_max_bytes_enforced(self):
         with self.assertRaises(JsonSecurityError):
