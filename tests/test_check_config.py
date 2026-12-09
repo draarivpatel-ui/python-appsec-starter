@@ -27,7 +27,7 @@ class CheckConfigTests(unittest.TestCase):
         self.assertEqual("", err)
         snapshot = json.loads(out)
         self.assertEqual("development", snapshot["environment"])
-        self.assertEqual(["APPSEC_SESSION_SECRET", "APPSEC_CSRF_SECRET"], snapshot["generatedSecretNames"])
+        self.assertEqual(["APPSEC_SESSION_SECRET", "APPSEC_CSRF_SECRET"], snapshot["ephemeralVariables"])
 
     def test_production_with_secrets_prints_snapshot_without_secret_values(self):
         env = {"APPSEC_ENV": "production", "APPSEC_SESSION_SECRET": SESSION, "APPSEC_CSRF_SECRET": CSRF}
@@ -37,8 +37,8 @@ class CheckConfigTests(unittest.TestCase):
         self.assertNotIn(CSRF, out + err)
         snapshot = json.loads(out)
         self.assertEqual("production", snapshot["environment"])
-        self.assertEqual([], snapshot["generatedSecretNames"])
-        self.assertFalse(any("secret" in key.lower() and key != "generatedSecretNames" for key in snapshot))
+        self.assertEqual([], snapshot["ephemeralVariables"])
+        self.assertFalse(any("secret" in key.lower() and key != "ephemeralVariables" for key in snapshot))
 
     def test_missing_production_secret_exits_nonzero(self):
         for env in (

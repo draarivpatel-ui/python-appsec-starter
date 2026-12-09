@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 
 from .app import make_demo_server
 from .config import SecurityConfig
@@ -47,6 +48,10 @@ def main(argv=None) -> int:
     return 0
 
 
+# Variables that SecurityConfig.from_env() fills with an ephemeral random value outside production.
+_EPHEMERAL_ENV_VARS = ("APPSEC_SESSION_SECRET", "APPSEC_CSRF_SECRET")
+
+
 def check_config(env=None):
     """Validate SecurityConfig.from_env() without starting a server or exposing secret values.
 
@@ -59,7 +64,10 @@ def check_config(env=None):
         # SecurityConfig raises fixed messages that name the variable, never its value.
         return 1, "configuration error: {}\n".format(exc)
     snapshot = config.safe_snapshot()
-    snapshot["generatedSecretNames"] = list(getattr(config, "generated_secret_names", ()))
+    # Report which variables were unset (and so generated), from the environment itself: only the
+    # variable names are listed, never anything read from the config object's secret fields.
+    source = os.environ if env is None else env
+    snapshot["ephemeralVariables"] = [name for name in _EPHEMERAL_ENV_VARS if not source.get(name)]
     return 0, json.dumps(snapshot, indent=2, sort_keys=True) + "\n"
 
 
