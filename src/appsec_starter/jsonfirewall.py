@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Tuple
 
@@ -41,6 +42,9 @@ class JsonLimits:
     reject_dangerous_keys: bool = True
     reject_dot_keys: bool = True
     reject_unsafe_integers: bool = True
+    # Opt-in: reject C0/C1 controls, DEL, Unicode format (Cf) characters,
+    # U+2028/U+2029 and lone surrogates inside decoded keys and string values.
+    reject_control_characters: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,15 @@ def _scan_container_depth(data: bytes, limits: JsonLimits) -> int:
         elif byte in (0x7D, 0x5D):
             depth -= 1
     return deepest
+
+
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+
+
+def _has_control_character(text: str) -> bool:
+    if _CONTROL_CHARACTERS.search(text):
+        return True
+    return any(unicodedata.category(ch) == "Cf" for ch in text if not ch.isascii())
 
 
 def _dangerous_key(key: str, limits: JsonLimits) -> bool:
@@ -168,6 +181,8 @@ def parse_json_bytes(data: bytes, limits: JsonLimits = None) -> Any:
                     raise JsonSecurityError("JSON object key is too long", "ERR_JSON_STRING")
                 if _dangerous_key(key, active):
                     raise JsonSecurityError("JSON object key is not allowed", "ERR_JSON_DANGEROUS_KEY")
+                if active.reject_control_characters and _has_control_character(key):
+                    raise JsonSecurityError("JSON object key contains a control character", "ERR_JSON_CONTROL_CHARACTER")
                 walk(child, depth + 1)
         elif isinstance(value, list):
             if len(value) > active.max_array_length:
@@ -178,6 +193,8 @@ def parse_json_bytes(data: bytes, limits: JsonLimits = None) -> Any:
             strings += 1
             if len(value) > active.max_string_length:
                 raise JsonSecurityError("JSON string is too long", "ERR_JSON_STRING")
+            if active.reject_control_characters and _has_control_character(value):
+                raise JsonSecurityError("JSON string contains a control character", "ERR_JSON_CONTROL_CHARACTER")
         elif isinstance(value, bool) or value is None:
             return
         elif isinstance(value, int):

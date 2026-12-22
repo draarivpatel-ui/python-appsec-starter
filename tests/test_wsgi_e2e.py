@@ -40,6 +40,39 @@ class WsgiEndToEndTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertTrue(json.loads(body)["ok"])
 
+    def test_health_head_real_http_200_with_empty_body(self):
+        status, headers, body = self.request("HEAD", "/health")
+        self.assertEqual(200, status)
+        self.assertEqual(b"", body)
+
+    def test_health_head_has_security_headers(self):
+        status, headers, body = self.request("HEAD", "/health")
+        values = header_dict(headers)
+        self.assertIn("default-src 'none'", values["content-security-policy"][0])
+        self.assertIn("max-age=31536000", values["strict-transport-security"][0])
+        self.assertEqual(["nosniff"], values["x-content-type-options"])
+
+    def test_health_head_headers_match_get(self):
+        _, get_headers, get_body = self.request("GET", "/health")
+        _, head_headers, _ = self.request("HEAD", "/health")
+        volatile = {"date", "server"}
+        get_values = {k: v for k, v in header_dict(get_headers).items() if k not in volatile}
+        head_values = {k: v for k, v in header_dict(head_headers).items() if k not in volatile}
+        self.assertEqual(get_values, head_values)
+        self.assertEqual([str(len(get_body))], head_values["content-length"])
+
+    def test_health_head_wsgi_app_returns_empty_body(self):
+        from appsec_starter import create_demo_wsgi_app
+
+        captured = {}
+
+        def start_response(status, headers, exc_info=None):
+            captured["status"] = status
+
+        body = b"".join(create_demo_wsgi_app(test_config())({"PATH_INFO": "/health", "REQUEST_METHOD": "HEAD"}, start_response))
+        self.assertEqual("200 OK", captured["status"])
+        self.assertEqual(b"", body)
+
     def test_health_has_csp(self):
         status, headers, body = self.request("GET", "/health")
         self.assertIn("default-src 'none'", header_dict(headers)["content-security-policy"][0])

@@ -16,6 +16,14 @@ def _generated_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _env_int(source: Mapping[str, str], name: str, default: str) -> int:
+    try:
+        return int(source.get(name, default))
+    except ValueError:
+        # int() repeats the value in its message, and a secret may sit in the wrong variable.
+        raise ValueError(name + " must be an integer") from None
+
+
 def _csv_tuple(value: str) -> Tuple[str, ...]:
     return tuple(item.strip() for item in value.split(",") if item.strip())
 
@@ -79,8 +87,8 @@ class SecurityConfig:
             session_cookie_name=source.get("APPSEC_SESSION_COOKIE", "appsec_session"),
             csrf_cookie_name=source.get("APPSEC_CSRF_COOKIE", "appsec_csrf"),
             csrf_header_name=source.get("APPSEC_CSRF_HEADER", "x-csrf-token").lower(),
-            session_ttl_seconds=int(source.get("APPSEC_SESSION_TTL_SECONDS", "3600")),
-            max_body_bytes=int(source.get("APPSEC_MAX_BODY_BYTES", "65536")),
+            session_ttl_seconds=_env_int(source, "APPSEC_SESSION_TTL_SECONDS", "3600"),
+            max_body_bytes=_env_int(source, "APPSEC_MAX_BODY_BYTES", "65536"),
             allowed_redirect_hosts=_csv_tuple(source.get("APPSEC_REDIRECT_HOSTS", "")),
             allowed_outbound_hosts=_csv_tuple(source.get("APPSEC_OUTBOUND_HOSTS", "")),
         )

@@ -131,3 +131,42 @@ class QueryLimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocumentedAllowlistPatternTests(unittest.TestCase):
+    """Runs the allowlist example from docs/framework-adapters.md so the docs cannot rot."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+
+        doc = (Path(__file__).resolve().parent.parent / "docs" / "framework-adapters.md").read_text(encoding="utf-8")
+        block = doc.split("<!-- allowlist-example -->", 1)[1].split("```python", 1)[1].split("```", 1)[0]
+        namespace = {}
+        exec(compile(block, "framework-adapters.md", "exec"), namespace)
+        cls.read = staticmethod(namespace["read_listing_query"])
+        cls.block = block
+
+    def test_example_is_five_to_ten_lines_of_logic(self):
+        body = [line for line in self.block.splitlines() if line.strip() and not line.startswith(("from ", "import ", "def "))]
+        self.assertTrue(5 <= len(body) <= 10, len(body))
+
+    def test_accepts_allowed_keys_and_defaults(self):
+        self.assertEqual((1, "new"), self.read(""))
+        self.assertEqual((3, "top"), self.read("page=3&sort=top"))
+
+    def test_rejects_unexpected_key(self):
+        with self.assertRaisesRegex(ValueError, "unexpected query parameter"):
+            self.read("page=1&admin=1")
+
+    def test_rejects_bad_values_without_echoing_them(self):
+        for query in ("page=0", "page=-1", "page=abc", "page=99999", "page=%D9%A3", "sort=drop+table"):
+            with self.subTest(query=query):
+                with self.assertRaises(ValueError) as ctx:
+                    self.read(query)
+                self.assertNotIn(query.split("=", 1)[1], str(ctx.exception))
+
+    def test_parser_attacks_still_fail_first(self):
+        with self.assertRaises(QuerySecurityError):
+            self.read("page=1&page=2")
+

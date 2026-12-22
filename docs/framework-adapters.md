@@ -48,3 +48,25 @@ application = AppSecWSGIMiddleware(application, config=SecurityConfig())
 ```
 
 The demo can run through `wsgiref` or `http.server`. Production deployments normally sit behind a production WSGI or ASGI server and a TLS-terminating reverse proxy.
+
+## Allowlist query keys and values
+
+`parse_query_params` rejects parser attacks such as duplicate keys, semicolon separators and malformed encodings. It does not know which parameters a route expects. Add the application allowlist right after it:
+
+<!-- allowlist-example -->
+```python
+from appsec_starter import parse_query_params
+
+def read_listing_query(query_string):
+    params = parse_query_params(query_string)
+    if not params.keys() <= {"page", "sort"}:
+        raise ValueError("unexpected query parameter")
+    page, sort = params.get("page", "1"), params.get("sort", "new")
+    if not (page.isascii() and page.isdecimal() and len(page) <= 4 and int(page) >= 1):
+        raise ValueError("page must be an integer from 1 to 9999")
+    if sort not in {"new", "top"}:
+        raise ValueError("sort must be new or top")
+    return int(page), sort
+```
+
+Unknown keys, non-ASCII digits, oversized numbers and unknown sort values are all rejected. The error messages never echo the submitted value. In a framework, map `ValueError` to a `400` response.
