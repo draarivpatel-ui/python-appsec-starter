@@ -7,8 +7,10 @@ import hashlib
 import hmac
 import re
 import secrets
+import math
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Iterable, Mapping, Optional, Sequence, Tuple, Union
 
@@ -63,8 +65,14 @@ def serialize_cookie(
     secure: bool = True,
     http_only: bool = True,
     same_site: str = "Strict",
+    expires: Optional[Union[int, float, datetime]] = None,
 ) -> str:
-    """Serialize one hardened cookie after validating every field."""
+    """Serialize one hardened cookie after validating every field.
+
+    ``expires`` is optional and accepts a UNIX timestamp (``int`` or ``float``
+    seconds) or a timezone-aware ``datetime``. It is emitted in GMT as an
+    RFC 7231 IMF-fixdate, for example ``Expires=Wed, 21 Oct 2015 07:28:00 GMT``.
+    """
 
     validate_cookie_name(name)
     validate_cookie_value(value)
@@ -89,6 +97,8 @@ def serialize_cookie(
         if not isinstance(max_age, int) or max_age < 0 or max_age > 31536000:
             raise CookieSecurityError("cookie Max-Age is invalid", "ERR_COOKIE_MAX_AGE")
         parts.append("Max-Age=" + str(max_age))
+    if expires is not None:
+        parts.append("Expires=" + _format_expires(expires))
     parts.append("Path=" + path)
     if domain is not None:
         parts.append("Domain=" + domain)
@@ -98,6 +108,38 @@ def serialize_cookie(
         parts.append("HttpOnly")
     parts.append("SameSite=" + same_site_normalized.capitalize())
     return "; ".join(parts)
+
+
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+# RFC 7231 section 7.1.1.1, built by hand so the output does not depend on the C locale.
+_IMF_FIXDATE = "{day}, {t.day:02d} {month} {t.year:04d} {t.hour:02d}:{t.minute:02d}:{t.second:02d} GMT"
+
+
+def _format_expires(expires) -> str:
+    """Return ``expires`` as an IMF-fixdate in GMT, or raise CookieSecurityError."""
+
+    if isinstance(expires, datetime):
+        if expires.tzinfo is None or expires.utcoffset() is None:
+            raise CookieSecurityError("cookie Expires datetime must be timezone-aware", "ERR_COOKIE_EXPIRES")
+        try:
+            moment = expires.astimezone(timezone.utc)
+        except (OverflowError, ValueError) as exc:
+            raise CookieSecurityError("cookie Expires is out of range", "ERR_COOKIE_EXPIRES") from exc
+    elif isinstance(expires, (int, float)) and not isinstance(expires, bool):
+        if not math.isfinite(expires) or expires < 0:
+            raise CookieSecurityError("cookie Expires is invalid", "ERR_COOKIE_EXPIRES")
+        try:
+            moment = datetime.fromtimestamp(int(expires), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise CookieSecurityError("cookie Expires is out of range", "ERR_COOKIE_EXPIRES") from exc
+    else:
+        raise CookieSecurityError("cookie Expires must be a UNIX timestamp or datetime", "ERR_COOKIE_EXPIRES")
+    if moment.year < 1970:
+        raise CookieSecurityError("cookie Expires is out of range", "ERR_COOKIE_EXPIRES")
+    return _IMF_FIXDATE.format(
+        day=_WEEKDAYS[moment.weekday()], month=_MONTHS[moment.month - 1], t=moment
+    )
 
 
 def delete_cookie(name: str, path: str = "/", domain: Optional[str] = None, secure: bool = True) -> str:
