@@ -117,6 +117,7 @@ class CookieExpiresTests(unittest.TestCase):
             float("inf"),
             float("-inf"),
             10**20,
+            10**400,
             datetime(2015, 10, 21, 7, 28),
             datetime(1969, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
             far,

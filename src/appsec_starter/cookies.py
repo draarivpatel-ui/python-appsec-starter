@@ -7,7 +7,6 @@ import hashlib
 import hmac
 import re
 import secrets
-import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -127,7 +126,7 @@ def _format_expires(expires) -> str:
         except (OverflowError, ValueError) as exc:
             raise CookieSecurityError("cookie Expires is out of range", "ERR_COOKIE_EXPIRES") from exc
     elif isinstance(expires, (int, float)) and not isinstance(expires, bool):
-        if not math.isfinite(expires) or expires < 0:
+        if not 0 <= expires <= 253402300799:  # 9999-12-31T23:59:59Z; also refuses NaN and infinity
             raise CookieSecurityError("cookie Expires is invalid", "ERR_COOKIE_EXPIRES")
         try:
             moment = datetime.fromtimestamp(int(expires), tz=timezone.utc)

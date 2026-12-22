@@ -54,6 +54,15 @@ class CheckConfigTests(unittest.TestCase):
                 self.assertNotIn(SESSION, err)
                 self.assertNotIn(CSRF, err)
 
+    def test_bad_number_is_named_without_echoing_it(self):
+        for name in ("APPSEC_MAX_BODY_BYTES", "APPSEC_SESSION_TTL_SECONDS"):
+            with self.subTest(name=name):
+                code, out, err = run_check({name: "misplaced-secret-value"})
+                self.assertEqual(1, code)
+                self.assertEqual("", out)
+                self.assertIn(name + " must be an integer", err)
+                self.assertNotIn("misplaced-secret-value", err)
+
     def test_short_secret_rejected_without_echoing_it(self):
         short = "short-but-secret-value"
         env = {"APPSEC_ENV": "production", "APPSEC_SESSION_SECRET": short, "APPSEC_CSRF_SECRET": CSRF}
