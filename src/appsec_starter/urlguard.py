@@ -7,15 +7,17 @@ import re
 import socket
 from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from .errors import UrlSecurityError
 from .text import fully_percent_decode, has_control_or_format, has_malformed_percent, nfkc
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-_INTERNAL_HOSTNAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"})
-_INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".corp")
-_NONCANONICAL_IPV4_RE = re.compile(r"^(?:0x[0-9a-fA-F]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-fA-F]+|0[0-7]+|\d+)){0,3}$")
+_INTERNAL_HOSTNAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback", "home.arpa"})
+_INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".home.arpa")
+# WHATWG URL "ends in a number": a host with such a last label is an IPv4 address or invalid.
+_NUMERIC_LABEL_RE = re.compile(r"[0-9]+|0x[0-9a-f]*")
+_PRINTABLE_ASCII = "".join(chr(code) for code in range(0x21, 0x7F))
 _NONPUBLIC_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in (
@@ -37,10 +39,14 @@ _NONPUBLIC_NETWORKS = tuple(
         "::1/128",
         "::/128",
         "64:ff9b::/96",
+        "64:ff9b:1::/48",
         "100::/64",
         "2001:db8::/32",
+        "2002::/16",
+        "3fff::/20",
         "fc00::/7",
         "fe80::/10",
+        "fec0::/10",
         "ff00::/8",
     )
 )
@@ -81,9 +87,44 @@ def _prepare_url_text(value: str, max_length: int, kind: str) -> str:
 
 def _split_url(value: str, kind: str):
     try:
-        return urlsplit(value)
+        parts = urlsplit(value)
     except ValueError as exc:
         raise UrlSecurityError(kind + " could not be parsed", "ERR_URL_PARSE") from exc
+    # lower() turns a capital sigma at the end of a word into a final sigma, browsers never do.
+    return parts._replace(netloc=parts.netloc.replace("\u03a3", "\u03c3"))
+
+
+def _wire_form(text: str) -> str:
+    """Percent-encode what is not ASCII and keep every existing escape as it is."""
+
+    return quote(text, safe=_PRINTABLE_ASCII)
+
+
+def _undecoded_parts(value: str, decoded_parts, kind: str):
+    """Return the parts of the URL as given, so an escaped "&" in it stays escaped.
+
+    A URL whose scheme or host was itself percent encoded only has the decoded form.
+    """
+
+    parts = _split_url(value, kind)
+    if parts.scheme != decoded_parts.scheme or not parts.netloc or "%" in parts.netloc:
+        return decoded_parts
+    return parts
+
+
+def _bracketed(hostname: str) -> str:
+    return "[" + hostname + "]" if ":" in hostname else hostname
+
+
+def _idna_label(label: str) -> str:
+    """Encode sharp s and final sigma as browsers do.
+
+    Python's IDNA 2003 codec would turn them into "ss" and sigma, which is another domain.
+    """
+
+    if "\u00df" in label or "\u03c2" in label:
+        return "xn--" + nfkc(label).encode("punycode").decode("ascii")
+    return label
 
 
 def _normalize_hostname(hostname: str) -> str:
@@ -91,10 +132,11 @@ def _normalize_hostname(hostname: str) -> str:
         raise UrlSecurityError("URL host is empty", "ERR_URL_HOST_EMPTY")
     if len(hostname) > 253:
         raise UrlSecurityError("URL host is too long", "ERR_URL_HOST_LENGTH")
-    host = hostname.lower()
+    host = hostname.replace("\u03a3", "\u03c3").lower()
     if all(ch in (".", "\u3002", "\uff0e", "\uff61") for ch in host):
         raise UrlSecurityError("URL host is empty or root only", "ERR_URL_HOST_EMPTY")
     try:
+        host = ".".join(_idna_label(label) for label in re.split("[.\u3002\uff0e\uff61]", host))
         canonical = host.encode("idna").decode("ascii").rstrip(".")
     except UnicodeError as exc:
         raise UrlSecurityError("URL host is not valid IDNA", "ERR_URL_IDNA") from exc
@@ -140,7 +182,12 @@ def assert_safe_redirect(
             raise UrlSecurityError("redirect dot segments are not allowed", "ERR_REDIRECT_DOT_SEGMENT")
         if parts.fragment and not allow_fragment:
             raise UrlSecurityError("redirect fragments are not allowed", "ERR_REDIRECT_FRAGMENT")
-        return decoded
+        location = _wire_form(target if target.startswith("/") else decoded)
+        # An escaped "?" stays part of the path for a browser, so check the path as sent too.
+        sent = _split_url(location, "redirect target").path.lower().replace("%2e", ".")
+        if any(part in {".", ".."} for part in sent.split("/")):
+            raise UrlSecurityError("redirect dot segments are not allowed", "ERR_REDIRECT_DOT_SEGMENT")
+        return location
 
     if parts.scheme.lower() != "https":
         raise UrlSecurityError("absolute redirects require HTTPS", "ERR_REDIRECT_SCHEME")
@@ -159,7 +206,10 @@ def assert_safe_redirect(
         raise UrlSecurityError("redirect host is not allowlisted", "ERR_REDIRECT_HOST")
     if parts.fragment and not allow_fragment:
         raise UrlSecurityError("redirect fragments are not allowed", "ERR_REDIRECT_FRAGMENT")
-    return decoded
+    # Send the browser to the exact host that was checked, not to its own reading of the input.
+    source = _undecoded_parts(target, parts, "redirect target")
+    authority = _bracketed(hostname) + (":443" if port is not None else "")
+    return _wire_form(urlunsplit(("https", authority, source.path, source.query, source.fragment)))
 
 
 def sanitize_redirect(target: str, fallback: str = "/", **kwargs) -> str:
@@ -216,7 +266,7 @@ def _classify_host_literal(hostname: str) -> Tuple[Optional[object], str, Option
 
 
 def _reject_noncanonical_numeric_host(hostname: str) -> None:
-    if _NONCANONICAL_IPV4_RE.fullmatch(hostname):
+    if _NUMERIC_LABEL_RE.fullmatch(hostname.rpartition(".")[2]):
         try:
             ipaddress.ip_address(hostname)
             return
@@ -313,10 +363,11 @@ def validate_outbound_url(
     authority = normalized_host
     if port is not None and port != default_port:
         authority += ":" + str(port)
-    path = parts.path or "/"
+    source = _undecoded_parts(url, parts, "outbound URL")
+    path = _wire_form(source.path) or "/"
     normalized = scheme + "://" + authority + path
-    if parts.query:
-        normalized += "?" + parts.query
+    if source.query:
+        normalized += "?" + _wire_form(source.query)
     return OutboundUrl(
         normalized=normalized,
         hostname=hostname,

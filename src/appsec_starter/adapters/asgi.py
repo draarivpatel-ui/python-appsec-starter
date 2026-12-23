@@ -11,6 +11,8 @@ from ..errors import CookieSecurityError
 from ..headers import headers_as_bytes, merge_security_headers
 from ..queryguard import audit_query
 
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
 
 class AppSecASGIMiddleware:
     """ASGI middleware for headers, query validation, body bounds, and CSRF."""
@@ -27,7 +29,7 @@ class AppSecASGIMiddleware:
         self.config = config or SecurityConfig()
         self.enforce_query = enforce_query
         self.csrf_protect_paths = tuple(csrf_protect_paths)
-        self.csrf_methods = frozenset(method.upper() for method in csrf_methods)
+        self.csrf_methods = frozenset(method.upper() for method in csrf_methods) or _UNSAFE_METHODS
 
     async def _send_error(self, send, status: int, code: str, message: str) -> None:
         body = json.dumps(
@@ -54,28 +56,27 @@ class AppSecASGIMiddleware:
                 value = raw_value.decode("latin-1")
             except UnicodeDecodeError:
                 continue
+            if name == "cookie" and name in result:
+                # HTTP/2 and HTTP/3 may split cookies over several fields (RFC 9113 section 8.2.3).
+                value = result[name] + "; " + value
             result[name] = value
         return result
 
     def _content_length_error(self, scope):
-        method = scope.get("method", "GET").upper()
-        if method not in self.csrf_methods:
-            return None
         raw = self._headers_map(scope).get("content-length", "")
         if raw == "":
             return None
-        try:
-            length = int(raw, 10)
-        except ValueError:
+        # RFC 9110: digits only (section 8.6), spaces around a field value do not count (5.5).
+        raw = raw.strip(" \t")
+        if not (raw.isascii() and raw.isdigit()):
             return 400, "ERR_CONTENT_LENGTH_INVALID", "request body length is invalid"
-        if length < 0:
-            return 400, "ERR_CONTENT_LENGTH_INVALID", "request body length is invalid"
-        if length > self.config.max_body_bytes:
+        digits = raw.lstrip("0") or "0"
+        if len(digits) > 18 or int(digits) > self.config.max_body_bytes:
             return 413, "ERR_BODY_TOO_LARGE", "request body is too large"
         return None
 
     def _path_needs_csrf(self, path: str) -> bool:
-        return any(path == item or path.startswith(item.rstrip("/") + "/") for item in self.csrf_protect_paths)
+        return any((path + "/").startswith(item.rstrip("/") + "/") for item in self.csrf_protect_paths)
 
     def _csrf_valid(self, scope) -> bool:
         method = scope.get("method", "GET").upper()

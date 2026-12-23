@@ -93,7 +93,7 @@ def serialize_cookie(
 
     parts = [name + "=" + value]
     if max_age is not None:
-        if not isinstance(max_age, int) or max_age < 0 or max_age > 31536000:
+        if not isinstance(max_age, int) or isinstance(max_age, bool) or max_age < 0 or max_age > 31536000:
             raise CookieSecurityError("cookie Max-Age is invalid", "ERR_COOKIE_MAX_AGE")
         parts.append("Max-Age=" + str(max_age))
     if expires is not None:
@@ -176,7 +176,9 @@ def parse_cookie_header(header: str, max_length: int = 8192, max_cookies: int = 
             raise CookieSecurityError("cookie pair is malformed", "ERR_COOKIE_PAIR")
         name, value = item.split("=", 1)
         validate_cookie_name(name)
-        validate_cookie_value(value)
+        # RFC 6265 section 4.1.1 allows one pair of double quotes around the value.
+        quoted = len(value) >= 2 and value[0] == value[-1] == '"'
+        validate_cookie_value(value[1:-1] if quoted else value)
         folded = name.casefold()
         if name in result or folded in casefold_seen:
             raise CookieSecurityError("duplicate cookies are not allowed", "ERR_COOKIE_DUPLICATE")
@@ -273,6 +275,8 @@ def verify_double_submit(cookie_token: str, header_token: str, secret: str) -> b
         return False
     if len(cookie_token) > 256 or len(header_token) > 256:
         return False
-    if not hmac.compare_digest(cookie_token.encode("utf-8"), header_token.encode("utf-8")):
+    if not (cookie_token.isascii() and header_token.isascii()):
+        return False
+    if not hmac.compare_digest(cookie_token.encode("ascii"), header_token.encode("ascii")):
         return False
     return verify_csrf_token(cookie_token, secret)

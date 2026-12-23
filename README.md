@@ -189,6 +189,7 @@ This template reduces common OWASP Top 10 regression risk, but it is not a compl
 - The SSRF helper validates URLs but deliberately does not fetch them. With `resolve=False`, hostname reachability is unknown and `public` is `None`; it is never reported as `True` without literal-IP or DNS evidence. Single-label hostnames are rejected unless `allow_single_label_hostnames=True` is explicit, after IDNA conversion and root-dot canonicalization. A production fetcher must revalidate every redirect hop and should enable DNS resolution checks.
 - Header policy cannot compensate for XSS in application templates. Continue to escape output by default.
 - CSRF double-submit is appropriate for cookie-backed browser APIs when paired with `SameSite` and careful CORS. Use synchronizer tokens for higher assurance flows.
+- Log redaction knows common names such as `password`, `access_token` and `secret_key`, and the `Authorization` and `Cookie` headers. It cannot recognize every secret, for example a password inside a database URL. Pass the values you know through `secrets=`.
 - The JSON and query firewalls are strict by design. Relax individual bounds only when a route truly needs it.
 - Security headers are not a substitute for authentication, authorization, rate limiting, secret management, patching, and dependency review.
 

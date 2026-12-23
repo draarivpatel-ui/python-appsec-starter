@@ -16,14 +16,11 @@ def install_flask_security(app, config: SecurityConfig = None):
 
     @app.before_request
     def _appsec_query_guard():
-        from flask import Response
+        from flask import Response, request
 
-        raw = None
-        try:
-            from flask import request
-            raw = request.query_string.decode("ascii", "strict")
-        except (ImportError, UnicodeDecodeError):
-            raw = ""
+        # Flask reads raw bytes as UTF-8, so the audit does too. Other bytes become
+        # surrogates here, which the audit refuses.
+        raw = request.query_string.decode("utf-8", "surrogateescape")
         result = audit_query(raw, limits=active.query_limits)
         if not result.ok:
             body = json.dumps({

@@ -49,7 +49,10 @@ def inspect_filename(filename: str, max_length: int = 128) -> FilenameInspection
     findings = []
     if has_malformed_percent(filename):
         findings.append("malformed-percent-encoding")
-    cleaned = _clean_filename_text(filename)
+    try:
+        cleaned = _clean_filename_text(filename)
+    except UnicodeError as exc:
+        raise PathSecurityError("filename is not valid UTF-8", "ERR_FILENAME_UTF8") from exc
     if cleaned != filename:
         findings.append("encoded-input")
     if has_control_or_format(cleaned):
@@ -96,6 +99,7 @@ def inspect_filename(filename: str, max_length: int = 128) -> FilenameInspection
                     raw = raw[:-1]
             if not candidate:
                 candidate = "upload.bin"
+        candidate = candidate.rstrip(" .")
         findings.append("truncated")
 
     if candidate in {".", ".."} or "/" in candidate or "\\" in candidate or has_control_or_format(candidate):
@@ -168,6 +172,8 @@ def _reject_symlink_components(root: Path, candidate: Path) -> None:
             mode = os.lstat(str(current)).st_mode
         except FileNotFoundError:
             continue
+        except OSError as exc:
+            raise PathSecurityError("path could not be resolved", "ERR_PATH_RESOLVE") from exc
         if stat.S_ISLNK(mode):
             raise PathSecurityError("symlink path components are not allowed", "ERR_PATH_SYMLINK")
 

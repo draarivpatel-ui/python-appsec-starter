@@ -54,22 +54,18 @@ class AppSecWSGIMiddleware:
         self.csrf_methods = frozenset(method.upper() for method in csrf_methods) or _UNSAFE_METHODS
 
     def _path_needs_csrf(self, path: str) -> bool:
-        return any(path == item or path.startswith(item.rstrip("/") + "/") for item in self.csrf_protect_paths)
+        return any((path + "/").startswith(item.rstrip("/") + "/") for item in self.csrf_protect_paths)
 
     def _validate_content_length(self, environ) -> Tuple[bool, str, str]:
-        method = environ.get("REQUEST_METHOD", "GET").upper()
-        if method not in self.csrf_methods:
-            return True, "", ""
         raw = environ.get("CONTENT_LENGTH", "")
         if raw == "":
             return True, "", ""
-        try:
-            length = int(raw, 10)
-        except ValueError:
+        # RFC 9110: digits only (section 8.6), spaces around a field value do not count (5.5).
+        raw = raw.strip(" \t")
+        if not (raw.isascii() and raw.isdigit()):
             return False, "400 Bad Request", "ERR_CONTENT_LENGTH_INVALID"
-        if length < 0:
-            return False, "400 Bad Request", "ERR_CONTENT_LENGTH_INVALID"
-        if length > self.config.max_body_bytes:
+        digits = raw.lstrip("0") or "0"
+        if len(digits) > 18 or int(digits) > self.config.max_body_bytes:
             return False, "413 Payload Too Large", "ERR_BODY_TOO_LARGE"
         return True, "", ""
 

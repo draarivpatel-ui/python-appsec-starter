@@ -71,10 +71,11 @@ def _decode_component(value: str, label: str, limits: QueryLimits) -> str:
         raise QuerySecurityError(label + " contains a parser differential character", "ERR_QUERY_SEMICOLON")
     if limits.reject_double_encoding:
         try:
-            second = decode_percent_once(decoded, plus_as_space=True)
+            # A decoded "+" is a literal plus here, so only percent escapes count as nesting.
+            second = decode_percent_once(decoded)
         except UnicodeError as exc:
             raise QuerySecurityError(label + " is not valid UTF-8", "ERR_QUERY_UTF8") from exc
-        if second != decoded and not has_malformed_percent(decoded):
+        if second != decoded:
             raise QuerySecurityError(label + " uses nested percent encoding", "ERR_QUERY_DOUBLE_ENCODING")
     if has_control_or_format(decoded):
         raise QuerySecurityError(label + " contains a control or format character", "ERR_QUERY_CONTROL")
