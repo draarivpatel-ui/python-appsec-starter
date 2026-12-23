@@ -52,6 +52,10 @@ class SecurityConfig:
             raise ValueError("environment must be development, test, or production")
         if len(self.session_secret) < 32 or len(self.csrf_secret) < 32:
             raise ValueError("session and CSRF secrets must be at least 32 characters")
+        if self.environment == "production":
+            for name, value in (("APPSEC_SESSION_SECRET", self.session_secret), ("APPSEC_CSRF_SECRET", self.csrf_secret)):
+                if value.strip().lower().startswith("paste-a-"):
+                    raise ValueError(name + " still has the example value from the documentation")
         if self.session_ttl_seconds < 60 or self.session_ttl_seconds > 86400:
             raise ValueError("session TTL is outside the supported range")
         if self.max_body_bytes < 1024 or self.max_body_bytes > 1048576:

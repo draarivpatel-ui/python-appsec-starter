@@ -20,7 +20,7 @@ from .pathguard import inspect_filename, resolve_within_root, sanitize_filename
 from .queryguard import QueryLimits, audit_query, is_safe_query, parse_query_params
 from .urlguard import assert_safe_redirect, is_safe_redirect, sanitize_redirect, validate_outbound_url
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",

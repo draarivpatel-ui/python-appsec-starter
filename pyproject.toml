@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "python-appsec-starter"
-version = "1.0.0"
+version = "1.1.0"
 description = "Zero-dependency Python AppSec starter, security middleware kit, and GitHub template"
 readme = "README.md"
 requires-python = ">=3.9"
