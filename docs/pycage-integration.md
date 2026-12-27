@@ -4,35 +4,30 @@ This starter is zero-dependency. Its built-in controls are intentionally compact
 
 ## Install only what you use
 
-```bash
-python -m pip install git+https://github.com/draarivpatel-ui/pypathcage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyheadersafe.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyredirectcage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pycookiecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyjsoncage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pymimecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pytemplatecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyquerycage.git
-```
-
-For production deployments, pin an immutable commit SHA after reviewing the upstream diff:
+Three of the dedicated packages are public on PyPI:
 
 ```bash
-python -m pip install 'git+https://github.com/draarivpatel-ui/pyjsoncage.git@<reviewed-commit-sha>'
+python -m pip install pypathcage
+python -m pip install pycookiecage
+python -m pip install pyquerycage
 ```
+
+For production deployments, pin exact reviewed versions, for example `pypathcage==1.3.0`.
+
+`pyheadersafe`, `pyredirectcage`, `pyjsoncage`, `pymimecage` and `pytemplatecage` are not public installable packages yet. Their adapters are forward-looking seams and raise `IntegrationUnavailableError` in a public deployment until those packages are published.
 
 ## Replacement matrix
 
-| Starter control | Dedicated package | Lazy adapter |
-| --- | --- | --- |
-| `resolve_within_root`, `sanitize_filename` | `pypathcage` | `resolve_path_with_pypathcage` |
-| `build_security_headers` | `pyheadersafe` | `security_headers_with_pyheadersafe` |
-| `sanitize_redirect` | `pyredirectcage` | `sanitize_redirect_with_pyredirectcage` |
-| `serialize_cookie`, signed cookies | `pycookiecage` | `serialize_cookie_with_pycookiecage` |
-| `parse_json_bytes` | `pyjsoncage` | `parse_json_with_pyjsoncage` |
-| Upload MIME audit seam | `pymimecage` | `audit_upload_with_pymimecage` |
-| Template safety seam | `pytemplatecage` | `audit_template_with_pytemplatecage` |
-| `audit_query` | `pyquerycage` | `audit_query_with_pyquerycage` |
+| Starter control | Dedicated package | Lazy adapter | Availability |
+| --- | --- | --- | --- |
+| `resolve_within_root`, `sanitize_filename` | `pypathcage` | `resolve_path_with_pypathcage` | public |
+| `build_security_headers` | `pyheadersafe` | `security_headers_with_pyheadersafe` | not public yet |
+| `sanitize_redirect` | `pyredirectcage` | `sanitize_redirect_with_pyredirectcage` | not public yet |
+| `serialize_cookie`, signed cookies | `pycookiecage` | `serialize_cookie_with_pycookiecage` | public |
+| `parse_json_bytes` | `pyjsoncage` | `parse_json_with_pyjsoncage` | not public yet |
+| Upload MIME audit seam | `pymimecage` | `audit_upload_with_pymimecage` | not public yet |
+| Template safety seam | `pytemplatecage` | `audit_template_with_pytemplatecage` | not public yet |
+| `audit_query` | `pyquerycage` | `audit_query_with_pyquerycage` | public |
 
 ## Examples
 
@@ -46,7 +41,7 @@ safe = resolve_path_with_pypathcage("/srv/uploads", user_supplied_name)
 
 `pypathcage` also covers Zip-Slip, Tar-Slip, symlink, device entry, and decompression-bomb cases that a simple filename sanitizer should not attempt to solve alone.
 
-### Headers
+### Headers, not public yet
 
 ```python
 from appsec_starter.pycage import security_headers_with_pyheadersafe
@@ -54,7 +49,7 @@ from appsec_starter.pycage import security_headers_with_pyheadersafe
 headers = security_headers_with_pyheadersafe(preset="strict")
 ```
 
-### Redirects
+### Redirects, not public yet
 
 ```python
 from appsec_starter.pycage import sanitize_redirect_with_pyredirectcage
@@ -68,6 +63,8 @@ location = sanitize_redirect_with_pyredirectcage(
 ```
 
 ### JSON and query input
+
+The query half is public today. The JSON half is not public yet.
 
 ```python
 from appsec_starter.pycage import audit_query_with_pyquerycage, parse_json_with_pyjsoncage
@@ -83,7 +80,7 @@ if not query_report.ok:
 payload = parse_json_with_pyjsoncage(raw_body, max_bytes=65536, max_depth=16)
 ```
 
-### MIME uploads
+### MIME uploads, not public yet
 
 ```python
 from appsec_starter.pycage import audit_upload_with_pymimecage
@@ -97,7 +94,7 @@ if not report.ok:
     raise ValueError("unsafe upload")
 ```
 
-### Templates
+### Templates, not public yet
 
 ```python
 from appsec_starter.pycage import audit_template_with_pytemplatecage
@@ -113,5 +110,5 @@ if not report.safe:
 2. Import optional packages lazily inside the function that needs them.
 3. Fail closed with `IntegrationUnavailableError` when a requested package is absent.
 4. Do not catch and downgrade package security errors. Let callers reject the request.
-5. Pin reviewed commits for production supply-chain control.
+5. Pin reviewed package versions for production supply-chain control.
 6. Keep attacker controlled values out of logs and exception detail returned to clients.
