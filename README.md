@@ -131,17 +131,12 @@ The ASGI middleware is pure Python and has no FastAPI or Starlette dependency. I
 
 ## Optional `py*cage` integrations
 
-The built-in controls are auditable starter implementations. For defense-in-depth or a shared control plane across services, swap in the dedicated zero-dependency packages from GitHub:
+The built-in controls are auditable starter implementations. Three deeper zero-dependency packages are public on PyPI and can be installed one at a time:
 
 ```bash
-python -m pip install git+https://github.com/draarivpatel-ui/pypathcage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyheadersafe.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyredirectcage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pycookiecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyjsoncage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pymimecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pytemplatecage.git
-python -m pip install git+https://github.com/draarivpatel-ui/pyquerycage.git
+python -m pip install pypathcage
+python -m pip install pycookiecage
+python -m pip install pyquerycage
 ```
 
 The lazy adapters in `appsec_starter.pycage` provide a stable integration seam:
@@ -149,16 +144,16 @@ The lazy adapters in `appsec_starter.pycage` provide a stable integration seam:
 ```python
 from appsec_starter.pycage import (
     audit_query_with_pyquerycage,
-    parse_json_with_pyjsoncage,
     resolve_path_with_pypathcage,
-    sanitize_redirect_with_pyredirectcage,
+    serialize_cookie_with_pycookiecage,
 )
 
 safe_path = resolve_path_with_pypathcage("/srv/uploads", user_path)
-params = audit_query_with_pyquerycage("page=1", policy="rest-api")
-payload = parse_json_with_pyjsoncage(raw_body)
-location = sanitize_redirect_with_pyredirectcage(next_url, allowed_hosts=("example.com",))
+query_report = audit_query_with_pyquerycage("page=1", policy="rest-api")
+cookie_header = serialize_cookie_with_pycookiecage("session", "opaque-token", secure=True)
 ```
+
+The other adapter names are forward-looking seams for packages that are not public yet. They raise `IntegrationUnavailableError` until those packages are published.
 
 See [the integration guide](docs/pycage-integration.md) for the full replacement matrix and threat coverage.
 
